@@ -1,0 +1,7 @@
+[
+  {"name": "short", "frequency": 220, "duration": 0.5},
+  {"name": "one_second", "frequency": 440, "duration": 1},
+  {"name": "high_tone", "frequency": 880, "duration": 1.5},
+  {"name": "two_seconds", "frequency": 330, "duration": 2},
+  {"name": "long_tone", "frequency": 660, "duration": 3}
+]

@@ -6,3 +6,6 @@ __pycache__/
 *.pdf
 .coverage
 htmlcov/
+.hypothesis/
+practice_2/data/
+practice_2/.coverage*
