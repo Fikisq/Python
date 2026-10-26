@@ -6,6 +6,7 @@ include =
     practice_2/src/model.py
     practice_2/src/xml_data.py
     practice_2/src/jobs.py
+    practice_2/src/sqlite_store.py
 
 [report]
 show_missing = True

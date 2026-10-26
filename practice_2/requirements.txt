@@ -1,2 +1,3 @@
 hypothesis==6.168.3
 coverage==7.16.2
+pony==0.7.20

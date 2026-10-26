@@ -68,7 +68,7 @@ long_tone.webm -> long_tone.ogg 9772
 
 ```powershell
 python -m pip install -r practice_2/requirements.txt
-python -m practice_2.src.server
+python -m practice_2.src.server --backend files
 ```
 
 Из папки `practice_2` можно вызвать `.\install.bat`, затем `.\run.bat`.
@@ -79,7 +79,7 @@ PyCharm следует открывать в корне репозитория, 
 
 - `--host`: адрес сервера, по умолчанию `127.0.0.1`.
 - `--port`: порт сервера, по умолчанию `8052`.
-- `--database`: путь файловой базы, по умолчанию `practice_2/data/api`.
+- `--database`: путь базы; в текущей версии определяется выбранным backend.
 - `--test-mode`: имитация успешного задания без запуска CLI и FFmpeg.
 - `WORKERS = 2`: число фоновых обработчиков.
 - `TIMEOUT = 130`: предельное время ожидания CLI в секундах.
@@ -209,3 +209,82 @@ Hypothesis проверяет все 10 маршрутов на сгенерир
   либо вызывает ApiError. Десять публичных методов перечислены в таблице выше.
 - `xml_data.encode/decode` переводят данные в XML и обратно;
   `make_element/read_element` обрабатывают вложенные значения.
+
+## Этап 3. SQLite через PonyORM
+
+В текущей версии запуск по умолчанию использует SQLite:
+
+```powershell
+python -m pip install -r practice_2/requirements.txt
+python -m practice_2.src.server
+```
+
+То же самое из папки `practice_2`: `.\install.bat`, затем `.\run.bat`.
+Параметр `--backend sqlite` выбирает SQLite явно, `--backend files` — файловое
+хранилище этапа 2. Путь по умолчанию: `data/sqlite/api.db` или `data/files/api.db`
+внутри `practice_2`. Путь можно изменить параметром `--database`.
+Данные между двумя backend автоматически не переносятся.
+
+```powershell
+python -m practice_2.src.server --backend sqlite --test-mode
+python -m unittest practice_2.tests.test_sqlite_mbt -v
+python -m unittest practice_2.tests.test_sqlite_jobs -v
+python -m coverage run --rcfile=practice_2/.coveragerc --data-file=practice_2/data/.coverage-sqlite -m unittest practice_2.tests.test_sqlite_mbt
+python -m coverage report --rcfile=practice_2/.coveragerc --data-file=practice_2/data/.coverage-sqlite
+```
+
+`SQLiteStore` заменяет только способ хранения: HTTP-маршруты, XML, клиент,
+правила модели и вычисление отчёта остаются общими. Таблицы Agent, Command,
+Result объявлены сущностями PonyORM. Поля agent и command — настоящие связи
+с внешними ключами SQLite. Вручную SQL-запросы не составляются.
+Чтение и изменение идут внутри `db_session`: при успехе транзакция фиксируется,
+при ошибке откатывается. Соединение закрывается в том же потоке после операции.
+Автоматическое удаление пробелов Pony отключено, чтобы XML-строки сохранялись
+без изменений и API вело себя так же, как с файловой базой.
+
+- `define_entities(database)` объявляет три сущности ER-диаграммы.
+- `SQLiteStore.__init__` подключает файл и создаёт отсутствующие таблицы.
+- `SQLiteStore.all` возвращает словари, отсортированные по ключу.
+- `SQLiteStore.put` создаёт запись или изменяет существующую через ORM.
+- `SQLiteStore.delete` удаляет запись через ORM.
+- `SQLiteStore.close` освобождает соединение текущего потока.
+
+`SQLiteMachine` наследует все MBT-сценарии этапа 2 и меняет только хранилище.
+Проверяется в том числе повторное открытие той же базы после перезапуска.
+Отчёт `coverage-stage3.txt` получен только Hypothesis-тестом HTTP API с SQLite.
+Проценты относятся к строкам и ветвям, выбранным в `.coveragerc`.
+
+## Запуск всех проверок и структура
+
+```powershell
+python -m unittest discover -s practice_2/tests -t . -v
+```
+
+В PyCharm откройте корень репозитория, выберите его `.venv` и запускайте
+тесты через меню Run для папки tests или выбранного тестового файла.
+Сервер перед тестами запускать не нужно: каждый MBT-сценарий использует
+свой временный каталог и свободный порт.
+
+```text
+practice_2/
+  src/cli.py             преобразование WebM -> OGG
+  src/examples.py        пять воспроизводимых примеров
+  src/model.py           правила модели и файловая база
+  src/jobs.py            фоновые subprocess-задания
+  src/xml_data.py        кодирование XML
+  src/server.py          десять HTTP-маршрутов
+  src/client.py          клиент таблица_действие
+  src/sqlite_store.py    слой PonyORM/SQLite
+  tests/test_cli.py      реальные пять преобразований
+  tests/test_http_mbt.py Hypothesis для файловой базы
+  tests/test_sqlite_mbt.py те же сценарии для SQLite
+  tests/test_jobs.py     настоящий subprocess и ошибки
+  tests/test_sqlite_jobs.py subprocess с SQLite
+  examples/cases.json    параметры пяти примеров
+  coverage-stage2.txt    сохранённое покрытие этапа 2
+  coverage-stage3.txt    сохранённое покрытие этапа 3
+```
+
+Отдельный письменный отчёт не требуется. README и отчёты покрытия выполняют
+требования методички. Зависимости: Hypothesis и coverage для тестов,
+PonyORM для SQLite, FFmpeg как внешняя программа. Остальные модули стандартные.

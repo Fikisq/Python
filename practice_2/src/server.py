@@ -1,4 +1,4 @@
-"""HTTP API варианта 13: XML, файловая база и фоновые задания."""
+"""HTTP API варианта 13: XML, SQLite и фоновые задания."""
 
 import argparse
 from http import HTTPStatus
@@ -10,6 +10,7 @@ from xml.etree.ElementTree import ParseError
 from practice_2.src import xml_data
 from practice_2.src.jobs import TaskRunner
 from practice_2.src.model import FileStore, Model
+from practice_2.src.sqlite_store import SQLiteStore
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -180,10 +181,19 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default=HOST)
     parser.add_argument("--port", type=int, default=PORT)
-    parser.add_argument("--database", type=Path, default=ROOT / "data/api")
+    parser.add_argument("--database", type=Path)
+    parser.add_argument(
+        "--backend", choices=("sqlite", "files"), default="sqlite",
+    )
     parser.add_argument("--test-mode", action="store_true")
     arguments = parser.parse_args()
-    model = Model(FileStore(arguments.database))
+    database = arguments.database
+    if database is None:
+        database = ROOT / "data" / arguments.backend / "api.db"
+    store_type = FileStore
+    if arguments.backend == "sqlite":
+        store_type = SQLiteStore
+    model = Model(store_type(database))
     server = ApiServer(
         (arguments.host, arguments.port), model, arguments.test_mode,
     )
