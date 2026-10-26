@@ -1,0 +1,38 @@
+Этап 2. Файловая база shelve/dbm.dumb.
+Python 3.14.5, hypothesis 6.168.3, coverage 7.16.2.
+Покрытие получено только тестами, сгенерированными Hypothesis.
+
+Команда из корня репозитория:
+python -m coverage run --rcfile=practice_2/.coveragerc --data-file=practice_2/data/.coverage-files -m unittest practice_2.tests.test_http_mbt -v
+python -m coverage report --rcfile=practice_2/.coveragerc --data-file=practice_2/data/.coverage-files
+
+Ran 1 test in 7.686s
+OK
+
+Name                         Stmts   Miss Branch BrPart  Cover   Missing
+------------------------------------------------------------------------
+practice_2\src\client.py        54      0      8      0   100%
+practice_2\src\jobs.py          21      1      2      1    91%   31
+practice_2\src\model.py        120      2     46      3    97%   34, 140, 162->157
+practice_2\src\server.py       125      2     38      3    97%   102, 130->exit, 165
+practice_2\src\xml_data.py      38      0     24      0   100%
+------------------------------------------------------------------------
+TOTAL                          358      5    118      7    97%
+
+Покрытие отдельных обработчиков Application по JSON-отчёту coverage:
+agent_add       100%
+agent_prune     100%
+agent_dump      100%
+agent_revise    100%
+command_add     100%
+command_prune   100%
+command_dump    100%
+command_revise  100%
+result_dump    100%
+report_dump    100%
+
+Учёт ветвей включён: branch=True. Cover объединяет строки и ветви.
+Исключены main, защита __main__ и настоящее выполнение jobs.execute:
+в тестовом режиме преобразование имитируется. HTTP-обработчики не исключены.
+Реальные FFmpeg/subprocess проверены отдельно тестами test_cli и test_jobs.
+Проценты вне обработчиков могут меняться при генерации новых сценариев.

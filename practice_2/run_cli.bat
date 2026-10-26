@@ -1,3 +1,5 @@
 @echo off
 cd /d "%~dp0.."
-python -m practice_2.src.cli %*
+set "PYTHON=python"
+if exist ".venv\Scripts\python.exe" set "PYTHON=.venv\Scripts\python.exe"
+"%PYTHON%" -m practice_2.src.cli %*

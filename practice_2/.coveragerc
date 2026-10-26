@@ -1,0 +1,15 @@
+[run]
+branch = True
+include =
+    practice_2/src/server.py
+    practice_2/src/client.py
+    practice_2/src/model.py
+    practice_2/src/xml_data.py
+    practice_2/src/jobs.py
+
+[report]
+show_missing = True
+exclude_also =
+    if __name__ == "__main__":
+    def main\(
+    def execute\(
