@@ -1,10 +1,10 @@
 """Преобразование XML с сохранением чисел, списков и пустых значений."""
 
-from xml.etree import ElementTree as ET
+from xml.etree import ElementTree as element_tree
 
 
-def make_element(name: str, value) -> ET.Element:
-    node = ET.Element(name)
+def make_element(name: str, value) -> element_tree.Element:
+    node = element_tree.Element(name)
     if value is None:
         node.set("type", "null")
     elif isinstance(value, dict):
@@ -26,7 +26,7 @@ def make_element(name: str, value) -> ET.Element:
     return node
 
 
-def read_element(node: ET.Element):
+def read_element(node: element_tree.Element):
     kind = node.get("type")
     if kind == "null":
         return None
@@ -42,10 +42,10 @@ def read_element(node: ET.Element):
 
 
 def encode(value, root: str = "response") -> bytes:
-    return ET.tostring(
+    return element_tree.tostring(
         make_element(root, value), encoding="utf-8", xml_declaration=True,
     )
 
 
 def decode(data: bytes):
-    return read_element(ET.fromstring(data))
+    return read_element(element_tree.fromstring(data))
