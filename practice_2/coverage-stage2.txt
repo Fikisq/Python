@@ -4,20 +4,20 @@ Python 3.14.5, hypothesis 6.168.3, coverage 7.16.2.
 
 Команда из корня репозитория:
 python -m coverage run --rcfile=practice_2/.coveragerc --data-file=practice_2/data/.coverage-files -m unittest practice_2.tests.test_http_mbt -v
-python -m coverage report --rcfile=practice_2/.coveragerc --data-file=practice_2/data/.coverage-files
+python -m coverage report --rcfile=practice_2/.coveragerc --data-file=practice_2/data/.coverage-files --omit="*/sqlite_store.py"
 
-Ran 1 test in 7.686s
+Ran 1 test in 17.530s
 OK
 
 Name                         Stmts   Miss Branch BrPart  Cover   Missing
 ------------------------------------------------------------------------
 practice_2\src\client.py        54      0      8      0   100%
 practice_2\src\jobs.py          21      1      2      1    91%   31
-practice_2\src\model.py        120      2     46      3    97%   34, 140, 162->157
-practice_2\src\server.py       125      2     38      3    97%   102, 130->exit, 165
+practice_2\src\model.py        120      4     46      5    95%   34, 128, 140, 153, 162->157
+practice_2\src\server.py       126      2     38      3    97%   103, 131->exit, 166
 practice_2\src\xml_data.py      38      0     24      0   100%
 ------------------------------------------------------------------------
-TOTAL                          358      5    118      7    97%
+TOTAL                          359      7    118      9    97%
 
 Покрытие отдельных обработчиков Application по JSON-отчёту coverage:
 agent_add       100%
@@ -32,6 +32,7 @@ result_dump    100%
 report_dump    100%
 
 Учёт ветвей включён: branch=True. Cover объединяет строки и ветви.
+SQLiteStore не используется при запуске с файловой базой.
 Исключены main, защита __main__ и настоящее выполнение jobs.execute:
 в тестовом режиме преобразование имитируется. HTTP-обработчики не исключены.
 Реальные FFmpeg/subprocess проверены отдельно тестами test_cli и test_jobs.

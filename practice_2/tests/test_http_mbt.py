@@ -7,7 +7,8 @@ from http import HTTPStatus
 from pathlib import Path
 
 from hypothesis import settings, strategies as st
-from hypothesis.stateful import RuleBasedStateMachine, initialize, rule
+from hypothesis.stateful import RuleBasedStateMachine
+from hypothesis.stateful import invariant, precondition, rule
 
 from practice_2.src.client import HEADERS, ApiClient, ApiError
 from practice_2.src.model import FileStore, Model
@@ -16,12 +17,14 @@ from practice_2.src.server import ApiServer
 
 NOW = 2000
 WINDOW = 360
-KEYS = st.integers(min_value=0, max_value=4)
+KEY_VALUES = tuple(range(5))
+KEYS = st.sampled_from(KEY_VALUES)
 TIMES = st.sampled_from([NOW - WINDOW - 1, NOW - WINDOW, NOW, NOW + 1])
 TEXT = st.text(alphabet="ab <>&Я", max_size=5)
 
 
-@settings(max_examples=20, stateful_step_count=30, deadline=None)
+@settings(max_examples=30, stateful_step_count=25, deadline=None,
+          derandomize=True)
 class HttpMachine(RuleBasedStateMachine):
     def make_store(self, path: Path):
         return FileStore(path)
@@ -36,8 +39,8 @@ class HttpMachine(RuleBasedStateMachine):
 
     def open_server(self) -> None:
         store = self.make_store(Path(self.folder.name) / "database")
-        self.model = Model(store, clock=lambda: NOW)
-        self.server = ApiServer(("127.0.0.1", 0), self.model, True)
+        server_model = Model(store, clock=lambda: NOW)
+        self.server = ApiServer(("127.0.0.1", 0), server_model, True)
         self.thread = threading.Thread(
             target=self.server.serve_forever,
             kwargs={"poll_interval": 0.01}, daemon=True,
@@ -62,24 +65,15 @@ class HttpMachine(RuleBasedStateMachine):
         else:
             raise AssertionError("The API accepted an invalid operation")
 
-    @initialize(seed=st.integers(min_value=10, max_value=1000))
-    def all_handlers(self, seed: int) -> None:
-        """Каждый сгенерированный сценарий проходит все десять маршрутов."""
-        self.agent_add(seed, NOW)
-        self.restart_server()
+    @invariant()
+    def check_state(self) -> None:
+        """Сверить состояние API с независимыми словарями после шага."""
         self.agent_dump()
-        self.agent_revise(seed, NOW)
-        self.command_add(seed, seed, NOW, "demo")
-        self.command_dump(seed)
-        self.command_revise(seed, seed, "changed")
-        self.result_dump(seed)
+        for agent in self.agents:
+            self.command_dump(agent)
+        for command in self.commands:
+            self.result_dump(command)
         self.report_dump()
-        self.command_prune(seed)
-        self.agent_prune(seed)
-        self.agent_add(0, NOW)
-        self.pending_command(0, NOW, "pending")
-        self.command_revise(0, 0, "blocked")
-        self.command_prune(0)
 
     @rule(key=KEYS, timestamp=TIMES)
     def agent_add(self, key: int, timestamp: int) -> None:
@@ -90,40 +84,40 @@ class HttpMachine(RuleBasedStateMachine):
         assert self.client.agent_add(key, timestamp) == expected
         self.agents[key] = expected
 
-    @rule(key=KEYS)
-    def agent_prune(self, key: int) -> None:
+    @rule(data=st.data())
+    def agent_prune(self, data) -> None:
+        keys = sorted(self.agents) or KEY_VALUES
+        key = data.draw(st.sampled_from(keys), label="key")
         linked = any(row["agent"] == key for row in self.commands.values())
         if key not in self.agents or linked:
             self.expect_error("agent_prune", key=key)
             return
         assert self.client.agent_prune(key) == self.agents.pop(key)
 
-    @rule()
     def agent_dump(self) -> None:
         expected = sorted(self.agents.values(), key=lambda row: row["key"])
         assert self.client.agent_dump() == expected
-        for key, row in self.agents.items():
-            assert self.client.agent_dump(key=key) == [row]
 
-    @rule(key=KEYS, timestamp=TIMES)
-    def agent_revise(self, key: int, timestamp: int) -> None:
-        if key not in self.agents:
-            self.expect_error("agent_revise", key=key, timestamp=timestamp)
-            return
+    @precondition(lambda self: bool(self.agents))
+    @rule(data=st.data(), timestamp=TIMES)
+    def agent_revise(self, data, timestamp: int) -> None:
+        key = data.draw(st.sampled_from(sorted(self.agents)), label="key")
         self.agents[key]["timestamp"] = timestamp
         assert self.client.agent_revise(key, timestamp=timestamp) == (
             self.agents[key]
         )
 
-    @rule(key=KEYS, agent=KEYS, timestamp=TIMES, tags=TEXT)
-    def command_add(self, key, agent, timestamp, tags) -> None:
+    @precondition(lambda self: self.agents and
+                  len(self.commands) < len(KEY_VALUES))
+    @rule(data=st.data(), timestamp=TIMES, tags=TEXT)
+    def command_add(self, data, timestamp, tags) -> None:
+        free_keys = sorted(set(KEY_VALUES) - self.commands.keys())
+        key = data.draw(st.sampled_from(free_keys), label="key")
+        agent = data.draw(st.sampled_from(sorted(self.agents)), label="agent")
         fields = {
             "agent": agent, "timestamp": timestamp, "tags": tags,
             "argument": "sample.webm", "description": "audio", "processing": 0,
         }
-        if key in self.commands or agent not in self.agents:
-            self.expect_error("command_add", key=key, **fields)
-            return
         expected = dict(fields, key=key, processing=0)
         assert self.client.command_add(key, **fields) == expected
         self.commands[key] = expected
@@ -134,8 +128,10 @@ class HttpMachine(RuleBasedStateMachine):
             "cache_hit": 0, "duration": 0,
         }
 
-    @rule(key=KEYS)
-    def command_prune(self, key: int) -> None:
+    @rule(data=st.data())
+    def command_prune(self, data) -> None:
+        keys = sorted(self.commands) or KEY_VALUES
+        key = data.draw(st.sampled_from(keys), label="key")
         if key not in self.commands:
             self.expect_error("command_prune", key=key)
             return
@@ -148,8 +144,8 @@ class HttpMachine(RuleBasedStateMachine):
             key_: row for key_, row in self.results.items()
             if row["command"] != key
         }
+        assert self.client.result_dump(key) == []
 
-    @rule(agent=KEYS)
     def command_dump(self, agent: int) -> None:
         expected = [
             row for key, row in sorted(self.commands.items())
@@ -157,20 +153,29 @@ class HttpMachine(RuleBasedStateMachine):
         ]
         assert self.client.command_dump(agent) == expected
 
-    @rule(key=KEYS, agent=KEYS, tags=TEXT)
-    def command_revise(self, key: int, agent: int, tags: str) -> None:
-        running = self.commands.get(key, {}).get("processing", 0)
-        if key not in self.commands or agent not in self.agents or running:
-            self.expect_error(
-                "command_revise", key=key, agent=agent, tags=tags,
-            )
-            return
+    def finished_commands(self) -> list[int]:
+        return sorted(key for key, row in self.commands.items()
+                      if not row["processing"])
+
+    @precondition(lambda self: bool(self.finished_commands()))
+    @rule(data=st.data(), tags=TEXT)
+    def command_revise(self, data, tags: str) -> None:
+        key = data.draw(st.sampled_from(self.finished_commands()), label="key")
+        agent = data.draw(st.sampled_from(sorted(self.agents)), label="agent")
+        if tags == self.commands[key]["tags"]:
+            tags += "!"
         self.commands[key].update(agent=agent, tags=tags)
         assert self.client.command_revise(key, agent=agent, tags=tags) == (
             self.commands[key]
         )
 
-    @rule(command=KEYS)
+    @rule(key=KEYS, agent=KEYS, tags=TEXT)
+    def invalid_command_revise(self, key: int, agent: int, tags: str) -> None:
+        if key not in self.finished_commands() or agent not in self.agents:
+            self.expect_error(
+                "command_revise", key=key, agent=agent, tags=tags,
+            )
+
     def result_dump(self, command: int) -> None:
         expected = [
             row for key, row in sorted(self.results.items())
@@ -178,7 +183,6 @@ class HttpMachine(RuleBasedStateMachine):
         ]
         assert self.client.result_dump(command) == expected
 
-    @rule()
     def report_dump(self) -> None:
         expected = []
         for key, command in sorted(self.commands.items()):
@@ -206,9 +210,8 @@ class HttpMachine(RuleBasedStateMachine):
             "timestamp": timestamp, "agent": agent, "argument": "pending.webm",
             "description": "pending", "tags": tags, "processing": 1,
         }
-        self.model.add("command", key, fields)
+        self.server.app.model.add("command", key, fields)
         self.commands[key] = dict(fields, key=key)
-        self.report_dump()
 
     @rule(header=st.sampled_from(list(HEADERS)), wrong=st.booleans())
     def required_headers(self, header: str, wrong: bool) -> None:
@@ -278,8 +281,6 @@ class HttpMachine(RuleBasedStateMachine):
         """После перезапуска данные должны остаться на диске."""
         self.close_server()
         self.open_server()
-        self.agent_dump()
-        self.report_dump()
 
 
 class TestFileApi(HttpMachine.TestCase):

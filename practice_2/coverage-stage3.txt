@@ -6,19 +6,19 @@ Python 3.14.5, hypothesis 6.168.3, coverage 7.16.2.
 python -m coverage run --rcfile=practice_2/.coveragerc --data-file=practice_2/data/.coverage-sqlite -m unittest practice_2.tests.test_sqlite_mbt -v
 python -m coverage report --rcfile=practice_2/.coveragerc --data-file=practice_2/data/.coverage-sqlite
 
-Ran 1 test in 52.556s
+Ran 1 test in 148.407s
 OK
 
 Name                             Stmts   Miss Branch BrPart  Cover   Missing
 ----------------------------------------------------------------------------
 practice_2\src\client.py            54      0      8      0   100%
 practice_2\src\jobs.py              21      1      2      1    91%   31
-practice_2\src\model.py            120     15     46      1    90%   34, 42-43, 46, 49-51, 54-57, 60-63
+practice_2\src\model.py            120     15     46      2    90%   34, 42-43, 46, 49-51, 54-57, 60-63, 126->131
 practice_2\src\server.py           126      2     38      3    97%   103, 131->exit, 166
 practice_2\src\sqlite_store.py      64      0      6      0   100%
 practice_2\src\xml_data.py          38      0     24      0   100%
 ----------------------------------------------------------------------------
-TOTAL                              423     18    124      5    96%
+TOTAL                              423     18    124      6    96%
 
 Покрытие отдельных обработчиков Application по JSON-отчёту coverage:
 agent_add       100%
