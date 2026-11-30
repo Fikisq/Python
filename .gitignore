@@ -8,3 +8,4 @@ __pycache__/
 htmlcov/
 .hypothesis/
 practice_2/data/
+.coverage.*

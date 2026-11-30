@@ -1,0 +1,14 @@
+Name                             Stmts   Miss Branch BrPart  Cover   Missing
+----------------------------------------------------------------------------
+practice_2\src\__init__.py           0      0      0      0   100%
+practice_2\src\cli.py               39      0     14      0   100%
+practice_2\src\client.py            80      0     18      0   100%
+practice_2\src\examples.py          59      0     18      0   100%
+practice_2\src\jobs.py              39      0      4      0   100%
+practice_2\src\model.py            120      0     46      0   100%
+practice_2\src\server.py           204      0     60      0   100%
+practice_2\src\sqlite_store.py      73      0      6      0   100%
+practice_2\src\worker.py            51      0      8      0   100%
+practice_2\src\xml_data.py          38      0     24      0   100%
+----------------------------------------------------------------------------
+TOTAL                              703      0    198      0   100%

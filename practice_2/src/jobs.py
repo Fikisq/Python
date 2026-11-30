@@ -20,7 +20,8 @@ def convert_command(command: dict, folder: Path) -> dict:
     try:
         completed = subprocess.run(
             [sys.executable, str(CLI), command["argument"], str(output)],
-            capture_output=True, text=True, encoding="utf-8",
+            stdin=subprocess.DEVNULL, capture_output=True,
+            text=True, encoding="utf-8",
             env=dict(os.environ, PYTHONIOENCODING="utf-8"),
             timeout=TIMEOUT,
         )

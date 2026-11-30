@@ -166,6 +166,7 @@ class ApiHandler(BaseHTTPRequestHandler):
     do_POST = handle_request
     do_PUT = handle_request
     do_PATCH = handle_request
+
     def do_GET(self) -> None:
         if self.path.startswith(EVENT_PREFIX):
             self.serve_events()

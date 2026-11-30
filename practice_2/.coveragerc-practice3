@@ -1,0 +1,8 @@
+[run]
+branch = True
+source = practice_2.src
+parallel = True
+patch = subprocess
+
+[report]
+show_missing = True

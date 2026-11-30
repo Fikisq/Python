@@ -291,3 +291,109 @@ practice_2/
 Отдельный письменный отчёт не требуется. README и отчёты покрытия выполняют
 требования методички. Зависимости: Hypothesis и coverage для тестов,
 PonyORM для SQLite, FFmpeg как внешняя программа. Остальные модули стандартные.
+
+## Практическая работа №3, вариант 13
+
+ПР3 продолжает тот же XML API. В режиме `--queue-only` запрос
+`PUT /rest/api/v2.1/add-command/:key` пишет Command с `processing=1`
+и возвращается. Пока исполнитель не запущен, Result отсутствует.
+Режимы ПР2 доступны обычным запуском сервера, без `--queue-only`. В режиме
+очереди `--test-mode` глушит HTTP-журнал, но не подменяет результат.
+
+Исполнитель открывает ту же SQLite базу через PonyORM, последовательно
+обрабатывает ожидающие записи и вызывает прежнюю утилиту через subprocess.
+После непустой выборки отметка `updated` принимает значение `triggered`
+на момент начала обработки. Сначала выполняются записи с
+`timestamp > updated`. Оставшиеся ожидающие записи также обрабатываются,
+поскольку timestamp передаётся клиентом и может совпадать с отметкой
+или быть старше неё. Флаг сохраняется и после перезапуска процесса.
+Если очередь пуста, исполнитель ждёт N секунд. Сохранение Result и сброс
+`processing` выполняются в одной транзакции. Журнал пишется в stdout.
+
+Раздел варианта 13 на страницах 42–43 прямо ссылается на рисунок 26,
+хотя под рисунком стоит номер варианта 12. Использована ссылка из задания
+и соответствующие ER-диаграмме поля Command.timestamp и Result.
+
+### Установка и запуск в PyCharm
+
+1. Установите Python 3.12. Версия 3.15 несовместима с зафиксированным PonyORM.
+2. Откройте корень репозитория как проект. В Settings → Project →
+   Python Interpreter добавьте Virtualenv `.venv` на базе Python 3.12.
+   Установите зависимости в терминале PyCharm:
+   `python -m pip install -r practice_2/requirements.txt`.
+3. Скачайте сборку FFmpeg для Windows через
+   [страницу FFmpeg](https://ffmpeg.org/download.html). Нужны `libvorbis`,
+   `libopus` и `libvpx-vp9`. Добавьте папку bin в PATH либо укажите
+   `FFMPEG=C:\путь\к\ffmpeg.exe` в Environment variables у исполнителя,
+   примеров и тестов.
+4. В Run → Edit Configurations создайте три конфигурации Python.
+   Для каждой выберите **Module name**, корень репозитория как
+   **Working directory** и `.venv\Scripts\python.exe` как интерпретатор.
+
+| Конфигурация | Module name | Parameters |
+|---|---|---|
+| Сервер | `practice_2.src.server` | `--queue-only` |
+| Исполнитель | `practice_2.src.worker` | `1` |
+| Два клиентских примера | `practice_2.src.examples` | `--async-api` |
+
+Сервер и исполнитель используют `practice_2/data/sqlite/api.db`.
+При явном `--database` укажите один и тот же путь в обеих конфигурациях.
+Исполнитель принимает положительный N в секундах и необязательный
+`--audio` для каталога результатов. Запускайте один исполнитель на базу.
+Порт по умолчанию 8052. Если он занят, задайте одинаковое значение `--port`
+у сервера и примеров. При штатной остановке используйте Ctrl+C в терминале.
+
+### Сценарий защиты
+
+1. Запустите сервер, затем клиент, оставив исполнитель выключенным.
+   Сервер распечатает `Queued command`, клиент будет ждать.
+   Запустите исполнитель и покажите `Started command` и `Saved result`.
+   После первого результата клиент отправит второй пример. В консоли
+   появятся статусы `done` и пути к двум OGG в `practice_2/data/audio`.
+2. Покажите `ApiClient.command_run`. Он отправляет один XML-запрос создания
+   и открывает одно SSE-соединение `GET /rest/api/v2.1/command-events/:key`
+   с `Accept: text/event-stream` и `Accept-Language: en`. В потоке приходят
+   события `pending`, затем запись Result как JSON. Если за 300 секунд
+   результата нет, клиент получает событие `timeout` и поднимает TimeoutError.
+3. Запустите `practice_2/tests/test_async_api.py` как unittest в PyCharm.
+   Вручную сервер и исполнитель запускать не нужно. Тест поднимает HTTP-сервер
+   на свободном порту и исполнитель для отдельной временной SQLite базы.
+   Проверяются два реальных OGG, ошибка при отсутствующем файле, дубликат
+   ключа и подписка на неизвестную команду.
+
+Если задача остаётся в очереди, проверьте путь к базе и запуск исполнителя.
+При `state=error` проверьте поле `failure` в результате, путь к WebM и FFmpeg.
+Аргумент должен указывать на файл, доступный исполнителю. При запуске
+с Windows используйте абсолютный путь к WebM.
+
+### Файлы и покрытие
+
+- Этап 1: `src/server.py` принимает задачи, `src/worker.py` читает очередь,
+  `src/jobs.py` вызывает CLI, `src/sqlite_store.py` сохраняет итог атомарно.
+- Этап 2: `src/server.py` отправляет SSE, `src/client.py` содержит
+  `command_run`, `src/examples.py` демонстрирует два случая.
+- Этап 3: `tests/test_async_api.py` проверяет HTTP, SSE, SQLite и FFmpeg,
+  `.coveragerc-practice3` включает измерение ветвей для всего
+  `practice_2.src` без проектных исключений.
+
+`worker.run_worker` читает снимки очереди и определяет порядок выполнения.
+`worker.run_command` запускает одну конвертацию и сохраняет её результат.
+`worker.positive_seconds` проверяет интервал. `jobs.convert_command`
+вызывает существующую CLI и формирует поля результата. `SQLiteStore.finish_pending`
+записывает их вместе со сбросом флага. `ApiHandler.serve_events` проверяет
+подписку, `write_events` читает состояние из базы, `send_event` записывает
+кадр SSE. `ApiClient.wait_result` читает поток, а `command_run` сначала
+создаёт задачу. `examples.demonstrate_api` запускает два входных примера.
+
+Из корня репозитория:
+
+```powershell
+python -m unittest practice_2.tests.test_async_api -v
+python -m coverage erase --rcfile=practice_2/.coveragerc-practice3
+python -m coverage run --rcfile=practice_2/.coveragerc-practice3 -m unittest discover -s practice_2/tests -t .
+python -m coverage combine --rcfile=practice_2/.coveragerc-practice3
+python -m coverage report --rcfile=practice_2/.coveragerc-practice3
+```
+
+Итоговый [отчёт coverage](coverage-practice3.txt) получен полным запуском
+29 тестов. Покрыты 703 из 703 строк и 198 из 198 ветвей.
