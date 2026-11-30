@@ -1,8 +1,10 @@
 """HTTP API варианта 13: XML, SQLite и фоновые задания."""
 
 import argparse
+import json
+import time
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 from xml.etree.ElementTree import ParseError
@@ -17,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 HOST = "127.0.0.1"
 PORT = 8052
 PREFIX = "/rest/api/v2.1/"
+EVENT_PREFIX = PREFIX + "command-events/"
+EVENT_INTERVAL = 0.2
+EVENT_TIMEOUT = 300
 ROUTES = {
     "add-agent": ("PUT", True, "agent_add"),
     "prune-agent": ("POST", False, "agent_prune"),
@@ -161,7 +166,52 @@ class ApiHandler(BaseHTTPRequestHandler):
     do_POST = handle_request
     do_PUT = handle_request
     do_PATCH = handle_request
-    do_GET = handle_request
+    def do_GET(self) -> None:
+        if self.path.startswith(EVENT_PREFIX):
+            self.serve_events()
+            return
+        self.handle_request()
+
+    def serve_events(self) -> None:
+        headers = self.headers
+        if (headers.get("Accept") != "text/event-stream"
+                or headers.get("Accept-Language") != "en"):
+            status = HTTPStatus.NOT_ACCEPTABLE
+            self.send_xml(status, {"ok": False, "error": status.phrase})
+            return
+        try:
+            key = int(self.path[len(EVENT_PREFIX):])
+            self.server.app.model.get("command", key)
+        except ValueError as error:
+            self.send_xml(HTTPStatus.BAD_REQUEST, {
+                "ok": False, "error": str(error),
+            })
+            return
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        try:
+            self.write_events(key)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+    def write_events(self, key: int) -> None:
+        model = self.server.app.model
+        deadline = time.monotonic() + EVENT_TIMEOUT
+        while time.monotonic() < deadline:
+            results = model.find("result", {"command": key})
+            if results:
+                self.send_event(results[-1])
+                return
+            self.send_event({"state": "pending"})
+            time.sleep(EVENT_INTERVAL)
+        self.send_event({"state": "timeout"})
+
+    def send_event(self, data: dict) -> None:
+        body = "data: " + json.dumps(data, ensure_ascii=False) + "\n\n"
+        self.wfile.write(body.encode("utf-8"))
+        self.wfile.flush()
     do_DELETE = handle_request
     do_HEAD = handle_request
     do_OPTIONS = handle_request
@@ -172,7 +222,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             super().log_message(format_string, *args)
 
 
-class ApiServer(HTTPServer):
+class ApiServer(ThreadingHTTPServer):
     def __init__(
         self, address: tuple, model: Model, test_mode=False, queue_only=False,
     ):
