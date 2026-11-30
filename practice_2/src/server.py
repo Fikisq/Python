@@ -34,9 +34,12 @@ ROUTES = {
 class Application:
     """Десять обработчиков; параметры соответствуют таблице 13."""
 
-    def __init__(self, model: Model, test_mode: bool) -> None:
+    def __init__(self, model: Model, test_mode: bool, queue_only=False):
         self.model = model
-        self.runner = TaskRunner(model, ROOT / "data/audio", test_mode)
+        self.test_mode = test_mode
+        self.runner = None
+        if not queue_only:
+            self.runner = TaskRunner(model, ROOT / "data/audio", test_mode)
 
     def agent_add(self, key: int, query: dict, body: dict):
         return self.model.add("agent", key, body)
@@ -56,6 +59,9 @@ class Application:
         fields = dict(body)
         fields["processing"] = 1
         row = self.model.add("command", key, fields)
+        if self.runner is None:
+            print("Queued command", key, flush=True)
+            return row
         self.runner.submit(row)
         return self.model.get("command", key)
 
@@ -162,17 +168,20 @@ class ApiHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format_string, *args) -> None:
         """Тестовый режим отключает только журнал HTTP-запросов."""
-        if not self.server.app.runner.test_mode:
+        if not self.server.app.test_mode:
             super().log_message(format_string, *args)
 
 
 class ApiServer(HTTPServer):
-    def __init__(self, address: tuple, model: Model, test_mode=False):
+    def __init__(
+        self, address: tuple, model: Model, test_mode=False, queue_only=False,
+    ):
         super().__init__(address, ApiHandler)
-        self.app = Application(model, test_mode)
+        self.app = Application(model, test_mode, queue_only)
 
     def server_close(self) -> None:
-        self.app.runner.close()
+        if self.app.runner is not None:
+            self.app.runner.close()
         self.app.model.store.close()
         super().server_close()
 
@@ -186,7 +195,10 @@ def main() -> None:
         "--backend", choices=("sqlite", "files"), default="sqlite",
     )
     parser.add_argument("--test-mode", action="store_true")
+    parser.add_argument("--queue-only", action="store_true")
     arguments = parser.parse_args()
+    if arguments.queue_only and arguments.backend != "sqlite":
+        parser.error("--queue-only requires SQLite")
     database = arguments.database
     if database is None:
         database = ROOT / "data" / arguments.backend / "api.db"
@@ -196,6 +208,7 @@ def main() -> None:
     model = Model(store_type(database))
     server = ApiServer(
         (arguments.host, arguments.port), model, arguments.test_mode,
+        arguments.queue_only,
     )
     print("HTTP API", server.server_address, flush=True)
     try:

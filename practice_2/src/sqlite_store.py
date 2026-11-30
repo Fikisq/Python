@@ -2,7 +2,9 @@
 
 from pathlib import Path
 
-from pony.orm import Database, Optional, PrimaryKey, Required, Set, db_session
+from pony.orm import (
+    Database, Optional, PrimaryKey, Required, Set, db_session, select,
+)
 
 
 def define_entities(database: Database) -> dict:
@@ -80,6 +82,18 @@ class SQLiteStore:
         try:
             with db_session:
                 self.entities[table][key].delete()
+        finally:
+            self.database.disconnect()
+
+    def finish_pending(self, key: int, values: dict) -> None:
+        """Сохранить результат и снять флаг в одной транзакции."""
+        try:
+            with db_session(immediate=True):
+                command = self.entities["command"][key]
+                result_type = self.entities["result"]
+                last_key = select(row.key for row in result_type).max() or 0
+                result_type(key=last_key + 1, command=command, **values)
+                command.processing = 0
         finally:
             self.database.disconnect()
 
